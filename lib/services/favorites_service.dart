@@ -1,35 +1,81 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'auth_service.dart';
 
 class FavoritesService {
   static const String _key = 'favorite_point_ids';
+  final SupabaseClient _client = Supabase.instance.client;
+  final AuthService _auth = AuthService.instance;
 
-  /// Получить список ID избранных пунктов
   Future<List<String>> getFavoriteIds() async {
     final prefs = await SharedPreferences.getInstance();
+    if (_auth.isLoggedIn) {
+      try {
+        final rows = await _client.from('favorites').select('point_id');
+        final ids = rows.map((r) => r['point_id'] as String).toList();
+        await prefs.setStringList(_key, ids);
+        return ids;
+      } catch (_) {
+        return prefs.getStringList(_key) ?? [];
+      }
+    }
     return prefs.getStringList(_key) ?? [];
   }
 
-  /// Переключить статус (добавить или удалить)
   Future<bool> toggleFavorite(String pointId) async {
     final prefs = await SharedPreferences.getInstance();
-    
-  
-    List<String> favorites = List.from(await getFavoriteIds());
-    
-    if (favorites.contains(pointId)) {
-      favorites.remove(pointId);
-      await prefs.setStringList(_key, favorites);
-      return false; // Был удален
-    } else {
+    final favorites = List<String>.from(await getFavoriteIds());
+    final nowFavorite = !favorites.contains(pointId);
+    if (nowFavorite) {
       favorites.add(pointId);
-      await prefs.setStringList(_key, favorites);
-      return true; // Был добавлен
+    } else {
+      favorites.remove(pointId);
     }
+    await prefs.setStringList(_key, favorites);
+
+    if (_auth.isLoggedIn) {
+      try {
+        if (nowFavorite) {
+          await _client.from('favorites').upsert({
+            'user_id': _auth.currentUser!.id,
+            'point_id': pointId,
+          });
+        } else {
+          await _client
+              .from('favorites')
+              .delete()
+              .eq('user_id', _auth.currentUser!.id)
+              .eq('point_id', pointId);
+        }
+      } catch (_) {}
+    }
+    return nowFavorite;
   }
 
-  /// Проверить, есть ли пункт в избранном
-  Future<bool> isFavorite(String pointId) async {
-    final favorites = await getFavoriteIds();
-    return favorites.contains(pointId);
+  Future<bool> isFavorite(String pointId) async =>
+      (await getFavoriteIds()).contains(pointId);
+
+  Future<void> syncOnLogin() async {
+    if (!_auth.isLoggedIn) return;
+    final prefs = await SharedPreferences.getInstance();
+    final local = prefs.getStringList(_key) ?? [];
+    if (local.isNotEmpty) {
+      final rows = local
+          .map((id) => {'user_id': _auth.currentUser!.id, 'point_id': id})
+          .toList();
+      try {
+        await _client.from('favorites').upsert(rows);
+      } catch (_) {}
+    }
+    try {
+      final rows = await _client.from('favorites').select('point_id');
+      final ids = rows.map((r) => r['point_id'] as String).toList();
+      await prefs.setStringList(_key, ids);
+    } catch (_) {}
+  }
+
+  Future<void> clearLocalOnLogout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
   }
 }

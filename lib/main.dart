@@ -6,6 +6,8 @@ import 'core/constants/env.dart';
 import 'core/constants/colors.dart';
 import 'core/constants/text_styles.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'services/auth_service.dart';
+import 'services/favorites_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,7 +17,22 @@ void main() async {
     publishableKey: Env.supabaseAnonKey,
   );
 
- // AndroidYandexMap.useAndroidViewSurface = false;
+  // ✅ Централизованная реакция на вход/выход: синхронизация избранного
+  AuthService.instance.authStateChanges.listen((state) async {
+    switch (state.event) {
+      case AuthChangeEvent.signedIn:
+      case AuthChangeEvent.initialSession:
+        await FavoritesService().syncOnLogin();
+        break;
+      case AuthChangeEvent.signedOut:
+        await FavoritesService().clearLocalOnLogout();
+        break;
+      default:
+        break;
+    }
+  });
+
+  // AndroidYandexMap.useAndroidViewSurface = false;
 
   runApp(const EcoPointApp());
 }
