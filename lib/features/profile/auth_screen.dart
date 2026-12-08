@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
-import '../../core/constants/app_strings.dart';
-import '../../core/widgets/eco_button.dart';
 
+import '../../core/widgets/eco_button.dart';
+import '../../services/auth_service.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool isRegistration;
@@ -20,11 +21,19 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _nameController = TextEditingController();
-  bool _obscurePassword = true;
+  
+  late bool _isRegistration;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _isRegistration = widget.isRegistration;
+  }
 
   @override
   void dispose() {
@@ -34,12 +43,82 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    if (_formKey.currentState?.validate() ?? false) {
-      // Имитация успешного входа
-      widget.onLogin();
-      Navigator.pop(context);
+  Future<void> _submit() async {
+    // Валидация
+    if (_emailController.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Введите email');
+      return;
     }
+    
+    if (_passwordController.text.isEmpty) {
+      setState(() => _errorMessage = 'Введите пароль');
+      return;
+    }
+    
+    if (_passwordController.text.length < 6) {
+      setState(() => _errorMessage = 'Пароль должен содержать минимум 6 символов');
+      return;
+    }
+
+    if (_isRegistration && _nameController.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Введите имя');
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      if (_isRegistration) {
+        // Регистрация
+        await AuthService.instance.signUp(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+          displayName: _nameController.text.trim(),
+        );
+      } else {
+        // Вход
+        await AuthService.instance.signIn(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+      }
+
+      // Успех
+      if (mounted) {
+        widget.onLogin();
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_isRegistration ? 'Регистрация успешна!' : 'Вход выполнен!'),
+            backgroundColor: AppColors.primaryGreen,
+          ),
+        );
+      }
+    } on AuthException catch (e) {
+      setState(() {
+        _errorMessage = e.message;
+      });
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Произошла ошибка: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  void _toggleMode() {
+    setState(() {
+      _isRegistration = !_isRegistration;
+      _errorMessage = null;
+    });
   }
 
   @override
@@ -49,258 +128,110 @@ class _AuthScreenState extends State<AuthScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+        title: Text(
+          _isRegistration ? 'Регистрация' : 'Вход',
+          style: AppTextStyles.h2,
         ),
       ),
-      body: SingleChildScrollView(
+      body: ListView(
         padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 20),
-              Text(
-                widget.isRegistration ? 'Регистрация' : 'Вход в EcoPoint',
-                style: AppTextStyles.h1,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                widget.isRegistration
-                    ? 'Создайте аккаунт для сохранения избранного'
-                    : 'Войдите, чтобы продолжить',
-                style: AppTextStyles.bodySecondary,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 40),
-
-              // Поле имени (только для регистрации)
-              if (widget.isRegistration) ...[
-                _buildTextField(
-                  controller: _nameController,
-                  label: 'Имя',
-                  icon: Icons.person,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) return 'Введите имя';
-                    return null;
-                  },
+        children: [
+          const SizedBox(height: 20),
+          
+          // Поле имени (только при регистрации)
+          if (_isRegistration) ...[
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: 'Имя',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(height: 16),
-              ],
-
-              // Поле email
-              _buildTextField(
-                controller: _emailController,
-                label: 'Email',
-                icon: Icons.email,
-                keyboardType: TextInputType.emailAddress,
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'Введите email';
-                  if (!value.contains('@')) return 'Некорректный email';
-                  return null;
-                },
+                prefixIcon: const Icon(Icons.person),
               ),
-              const SizedBox(height: 16),
+            ),
+            const SizedBox(height: 16),
+          ],
 
-              // Поле пароля
-              _buildTextField(
-                controller: _passwordController,
-                label: 'Пароль',
-                icon: Icons.lock,
-                obscureText: _obscurePassword,
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword ? Icons.visibility : Icons.visibility_off,
-                    color: AppColors.textSecondary,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _obscurePassword = !_obscurePassword;
-                    });
-                  },
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'Введите пароль';
-                  if (value.length < 6) return 'Минимум 6 символов';
-                  return null;
-                },
+          // Поле email
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              labelText: 'Email',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
-
-              if (!widget.isRegistration)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () {
-                      // Заглушка для "Забыли пароль"
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Функция в разработке')),
-                      );
-                    },
-                    child: Text(
-                      'Забыли пароль?',
-                      style: AppTextStyles.body.copyWith(
-                        color: AppColors.primaryGreen,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-
-              const SizedBox(height: 24),
-
-              // Кнопка входа/регистрации
-              EcoButton(
-                text: widget.isRegistration ? AppStrings.signUp : AppStrings.signIn,
-                onPressed: _submit,
-              ),
-
-              const SizedBox(height: 24),
-
-              // Разделитель
-              Row(
-                children: [
-                  const Expanded(child: Divider(color: AppColors.divider)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('или', style: AppTextStyles.caption),
-                  ),
-                  const Expanded(child: Divider(color: AppColors.divider)),
-                ],
-              ),
-
-              const SizedBox(height: 24),
-
-              // Кнопка Google
-              _buildSocialButton(
-                icon: Icons.g_mobiledata,
-                label: 'Войти через Google',
-                onPressed: () {
-                  widget.onLogin();
-                  Navigator.pop(context);
-                },
-              ),
-
-              const SizedBox(height: 12),
-
-              // Кнопка Apple
-              _buildSocialButton(
-                icon: Icons.apple,
-                label: 'Войти через Apple',
-                onPressed: () {
-                  widget.onLogin();
-                  Navigator.pop(context);
-                },
-              ),
-
-              const SizedBox(height: 24),
-
-              // Переключение между входом и регистрацией
-              Center(
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => AuthScreen(
-                          isRegistration: !widget.isRegistration,
-                          onLogin: widget.onLogin,
-                        ),
-                      ),
-                    );
-                  },
-                  child: Text(
-                    widget.isRegistration
-                        ? 'Уже есть аккаунт? Войти'
-                        : 'Нет аккаунта? Зарегистрироваться',
-                    style: AppTextStyles.body.copyWith(
-                      color: AppColors.primaryGreen,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType? keyboardType,
-    bool obscureText = false,
-    Widget? suffixIcon,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      obscureText: obscureText,
-      validator: validator,
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: AppTextStyles.bodySecondary,
-        prefixIcon: Icon(icon, color: AppColors.textSecondary),
-        suffixIcon: suffixIcon,
-        filled: true,
-        fillColor: AppColors.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.divider),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.divider),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primaryGreen, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.error),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSocialButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-  }) {
-    return Container(
-      height: 52,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(12),
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 24, color: AppColors.textPrimary),
-                const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: AppTextStyles.button.copyWith(color: AppColors.textPrimary),
-                ),
-              ],
+              prefixIcon: const Icon(Icons.email),
             ),
           ),
-        ),
+          const SizedBox(height: 16),
+
+          // Поле пароля
+          TextField(
+            controller: _passwordController,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: 'Пароль',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              prefixIcon: const Icon(Icons.lock),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Сообщение об ошибке
+          if (_errorMessage != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.error),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, color: AppColors.error),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // Кнопка отправки
+          EcoButton(
+            text: _isLoading 
+                ? 'Подождите...' 
+                : (_isRegistration ? 'Создать аккаунт' : 'Войти'),
+            icon: _isRegistration ? Icons.person_add : Icons.login,
+            onPressed: _isLoading ? () {} : () { _submit(); },
+          ),
+          const SizedBox(height: 16),
+
+          // Переключение между входом и регистрацией
+          Center(
+            child: TextButton(
+              onPressed: _toggleMode,
+              child: Text(
+                _isRegistration 
+                    ? 'Уже есть аккаунт? Войти' 
+                    : 'Нет аккаунта? Зарегистрироваться',
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.primaryGreen,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

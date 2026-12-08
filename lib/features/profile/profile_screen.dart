@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/constants/app_strings.dart';
@@ -6,7 +8,6 @@ import '../../core/widgets/eco_button.dart';
 import '../../services/auth_service.dart';
 import '../../services/favorites_service.dart';
 import 'auth_screen.dart';
-import 'dart:async';
 
 class ProfileScreen extends StatefulWidget {
   final bool isLoggedIn;
@@ -26,50 +27,112 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _notificationsEnabled = true;
-
   String? _displayName;
   String? _email;
   int _favCount = 0;
   StreamSubscription? _authSub;
+  StreamSubscription? _favSub;
 
   @override
   void initState() {
     super.initState();
+    _loadPreferences();
     _loadUser();
+    
+    // Подписка на изменения авторизации
     _authSub = AuthService.instance.authStateChanges.listen((_) {
-      if (mounted) setState(() {});
-      _loadUser();
+      if (mounted) {
+        setState(() {});
+        _loadUser();
+      }
+    });
+    
+    // Периодическое обновление счётчика избранного
+    _favSub = Stream.periodic(const Duration(seconds: 2)).listen((_) {
+      if (mounted && AuthService.instance.isLoggedIn) {
+        _updateFavCount();
+      }
     });
   }
 
   @override
   void dispose() {
     _authSub?.cancel();
+    _favSub?.cancel();
     super.dispose();
   }
 
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _notificationsEnabled = prefs.getBool('notifications_enabled') ?? true;
+      });
+    }
+  }
+
   Future<void> _loadUser() async {
-    if (!AuthService.instance.isLoggedIn) return;
+    if (!AuthService.instance.isLoggedIn) {
+      if (mounted) {
+        setState(() {
+          _displayName = null;
+          _email = null;
+          _favCount = 0;
+        });
+      }
+      return;
+    }
+    
     final email = AuthService.instance.currentUser?.email;
     final name = await AuthService.instance.loadDisplayName();
-    final favs = await FavoritesService().getFavoriteIds();
+    
     if (!mounted) return;
     setState(() {
       _email = email;
       _displayName = name;
-      _favCount = favs.length;
     });
+    
+    await _updateFavCount();
+  }
+
+  Future<void> _updateFavCount() async {
+    final favs = await FavoritesService().getFavoriteIds();
+    if (mounted) {
+      setState(() {
+        _favCount = favs.length;
+      });
+    }
   }
 
   String get _initial {
-    final source = (_displayName ?? _email ?? '?').trim();
-    return source.isEmpty ? '?' : source[0].toUpperCase();
+    if (_displayName != null && _displayName!.isNotEmpty) {
+      return _displayName![0].toUpperCase();
+    }
+    if (_email != null && _email!.isNotEmpty) {
+      return _email![0].toUpperCase();
+    }
+    return '?';
+  }
+
+  String get _displayNameDisplay {
+    if (_displayName != null && _displayName!.isNotEmpty) {
+      return _displayName!;
+    }
+    return 'Пользователь';
   }
 
   Future<void> _logout() async {
     await AuthService.instance.signOut();
     await FavoritesService().clearLocalOnLogout();
     widget.onLogout();
+  }
+
+  Future<void> _toggleNotifications(bool value) async {
+    setState(() {
+      _notificationsEnabled = value;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('notifications_enabled', value);
   }
 
   @override
@@ -81,13 +144,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         elevation: 0,
         title: Text(AppStrings.tabProfile, style: AppTextStyles.h2),
       ),
-      body: widget.isLoggedIn
-          ? _buildLoggedInProfile()
+      body: AuthService.instance.isLoggedIn 
+          ? _buildLoggedInProfile() 
           : _buildLoggedOutProfile(),
     );
   }
 
-  // Состояние: НЕ авторизован
   Widget _buildLoggedOutProfile() {
     return Center(
       child: Padding(
@@ -102,12 +164,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: AppColors.primaryGreen.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.person,
-                  size: 50, color: AppColors.primaryGreen),
+              child: const Icon(Icons.person, size: 50, color: AppColors.primaryGreen),
             ),
             const SizedBox(height: 24),
-            Text('Добро пожаловать!',
-                style: AppTextStyles.h2, textAlign: TextAlign.center),
+            Text('Добро пожаловать!', style: AppTextStyles.h2, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             Text(
               'Войдите, чтобы сохранять избранные пункты и отслеживать статистику',
@@ -154,12 +214,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // Состояние: авторизован
   Widget _buildLoggedInProfile() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Карточка пользователя (РЕАЛЬНЫЕ данные)
+        // Карточка пользователя
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -199,13 +258,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _displayName ?? 'Пользователь',
+                      _displayNameDisplay,
                       style: AppTextStyles.h3.copyWith(fontSize: 20),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       _email ?? '',
                       style: AppTextStyles.bodySecondary.copyWith(fontSize: 14),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -215,19 +278,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         const SizedBox(height: 24),
 
-        // Статистика (РЕАЛЬНЫЙ счётчик избранного)
+        // Статистика
         Text('Статистика', style: AppTextStyles.h3),
         const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: _buildStatCard('$_favCount', 'В избранном', Icons.star,
-                  AppColors.accentOrange),
+              child: _buildStatCard('$_favCount', 'В избранном', Icons.star, AppColors.accentOrange),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _buildStatCard(
-                  '0', 'Посещено', Icons.check_circle, AppColors.primaryGreen),
+              child: _buildStatCard('0', 'Посещено', Icons.check_circle, AppColors.primaryGreen),
             ),
           ],
         ),
@@ -256,8 +317,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 subtitle: 'Напоминания о пунктах рядом',
                 trailing: Switch(
                   value: _notificationsEnabled,
-                  onChanged: (value) =>
-                      setState(() => _notificationsEnabled = value),
+                  onChanged: _toggleNotifications,
                   activeColor: AppColors.primaryGreen,
                 ),
               ),
@@ -266,16 +326,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 icon: Icons.straighten,
                 title: 'Единицы расстояния',
                 subtitle: 'Километры',
-                trailing: const Icon(Icons.chevron_right,
-                    color: AppColors.textSecondary),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ),
               const Divider(height: 1, color: AppColors.divider),
               _buildSettingsRow(
                 icon: Icons.palette,
                 title: 'Тема',
                 subtitle: 'Светлая',
-                trailing: const Icon(Icons.chevron_right,
-                    color: AppColors.textSecondary),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ),
             ],
           ),
@@ -309,22 +367,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildSettingsRow(
                 icon: Icons.privacy_tip,
                 title: 'Политика конфиденциальности',
-                trailing: const Icon(Icons.chevron_right,
-                    color: AppColors.textSecondary),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ),
               const Divider(height: 1, color: AppColors.divider),
               _buildSettingsRow(
                 icon: Icons.feedback,
                 title: 'Обратная связь',
-                trailing: const Icon(Icons.chevron_right,
-                    color: AppColors.textSecondary),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
               ),
             ],
           ),
         ),
         const SizedBox(height: 24),
 
-        // Кнопка выхода (РЕАЛЬНЫЙ signOut)
+        // Кнопка выхода
         EcoButton(
           text: 'Выйти',
           isSecondary: true,
@@ -343,8 +399,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onPressed: () => Navigator.pop(context),
                     child: Text(
                       'Отмена',
-                      style: AppTextStyles.body
-                          .copyWith(color: AppColors.textSecondary),
+                      style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
                     ),
                   ),
                   TextButton(
@@ -370,8 +425,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildStatCard(
-      String value, String label, IconData icon, Color color) {
+  Widget _buildStatCard(String value, String label, IconData icon, Color color) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -389,11 +443,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Icon(icon, color: color, size: 28),
           const SizedBox(height: 8),
-          Text(value,
-              style: AppTextStyles.h2.copyWith(fontSize: 24, color: color)),
+          Text(value, style: AppTextStyles.h2.copyWith(fontSize: 24, color: color)),
           const SizedBox(height: 4),
-          Text(label,
-              style: AppTextStyles.caption, textAlign: TextAlign.center),
+          Text(label, style: AppTextStyles.caption, textAlign: TextAlign.center),
         ],
       ),
     );
@@ -415,9 +467,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: AppTextStyles.body
-                        .copyWith(fontWeight: FontWeight.w500)),
+                Text(title, style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500)),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(subtitle, style: AppTextStyles.caption),

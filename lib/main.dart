@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:yandex_mapkit/yandex_mapkit.dart';
 import 'core/constants/env.dart';
 import 'core/constants/colors.dart';
 import 'core/constants/text_styles.dart';
@@ -12,27 +11,28 @@ import 'services/favorites_service.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Инициализация Supabase
   await Supabase.initialize(
     url: Env.supabaseUrl,
     publishableKey: Env.supabaseAnonKey,
   );
 
-  // ✅ Централизованная реакция на вход/выход: синхронизация избранного
+  // Подписка на изменения авторизации для синхронизации избранного
   AuthService.instance.authStateChanges.listen((state) async {
     switch (state.event) {
       case AuthChangeEvent.signedIn:
       case AuthChangeEvent.initialSession:
+        // При входе или восстановлении сессии — синхронизируем избранное
         await FavoritesService().syncOnLogin();
         break;
       case AuthChangeEvent.signedOut:
+        // При выходе — очищаем локальное зеркало
         await FavoritesService().clearLocalOnLogout();
         break;
       default:
         break;
     }
   });
-
-  // AndroidYandexMap.useAndroidViewSurface = false;
 
   runApp(const EcoPointApp());
 }

@@ -107,7 +107,7 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.1),
+                  color: statusColor  .withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -185,7 +185,7 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
             runSpacing: 8,
             children: point.wasteTypes.map((type) => Chip(
               label: Text(type, style: const TextStyle(fontSize: 12)),
-              backgroundColor: Colors.green.withOpacity(0.1),
+              backgroundColor: Colors.green.withValues(alpha: 0.1),
               side: BorderSide.none,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             )).toList(),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthService {
@@ -15,18 +16,44 @@ class AuthService {
     required String password,
     String? displayName,
   }) async {
-    await _client.auth.signUp(
-      email: email,
-      password: password,
-      data: {'display_name': displayName ?? email.split('@').first},
-    );
+    debugPrint('🔐 [AuthService] signUp START: email=$email');
+    try {
+      final response = await _client.auth.signUp(
+        email: email,
+        password: password,
+        data: {'display_name': displayName ?? email.split('@').first},
+      );
+      debugPrint('✅ [AuthService] signUp SUCCESS');
+      debugPrint('   User ID: ${response.user?.id}');
+      debugPrint('   Session: ${response.session != null}');
+      debugPrint('   User after: ${currentUser?.email}');
+    } catch (e, stack) {
+      debugPrint('❌ [AuthService] signUp ERROR: $e');
+      debugPrint('   Stack: $stack');
+      rethrow;
+    }
   }
 
   Future<void> signIn({required String email, required String password}) async {
-    await _client.auth.signInWithPassword(email: email, password: password);
+    debugPrint('🔐 [AuthService] signIn START: email=$email');
+    try {
+      final response = await _client.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+      debugPrint('✅ [AuthService] signIn SUCCESS');
+      debugPrint('   User ID: ${response.user?.id}');
+    } catch (e, stack) {
+      debugPrint('❌ [AuthService] signIn ERROR: $e');
+      debugPrint('   Stack: $stack');
+      rethrow;
+    }
   }
 
-  Future<void> signOut() => _client.auth.signOut();
+  Future<void> signOut() async {
+    debugPrint('🔐 [AuthService] signOut');
+    await _client.auth.signOut();
+  }
 
   Future<String?> loadDisplayName() async {
     final uid = currentUser?.id;
