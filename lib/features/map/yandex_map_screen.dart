@@ -33,7 +33,6 @@ class YandexMapScreen extends StatefulWidget {
 
 class _YandexMapScreenState extends State<YandexMapScreen> {
   final SupabaseService _supabaseService = SupabaseService();
-  YandexMapController? _mapController;
   late final TextEditingController _searchController;
   List<CollectionPoint> _allPoints = [];
   bool _isLoading = true;
@@ -61,20 +60,20 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
   }
 
   Future<void> _loadData() async {
-    print('🔄 Начало загрузки данных из Supabase...');
+    debugPrint('🔄 Начало загрузки данных из Supabase...');
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
       final data = await _supabaseService.getCollectionPoints();
-      print('✅ Данные получены! Количество: ${data.length}');
+      debugPrint('✅ Данные получены! Количество: ${data.length}');
       setState(() {
         _allPoints = data;
         _isLoading = false;
       });
     } catch (e) {
-      print('❌ ОШИБКА ЗАГРУЗКИ: $e');
+      debugPrint('❌ ОШИБКА ЗАГРУЗКИ: $e');
       setState(() {
         _error = e.toString();
         _isLoading = false;
@@ -181,9 +180,8 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
           child: YandexMap(
             mapType: MapType.map,
             onMapCreated: (controller) {
-              print(
+              debugPrint(
                   '✅✅✅ КАРТА СОЗДАНА! Размер: ${MediaQuery.of(context).size}');
-              _mapController = controller;
               if (_allPoints.isNotEmpty) {
                 double sumLat = 0, sumLon = 0;
                 for (var p in _allPoints) {

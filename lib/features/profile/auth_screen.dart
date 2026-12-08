@@ -197,7 +197,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   Expanded(
                     child: Text(
                       _errorMessage!,
-                      style: TextStyle(color: AppColors.error),
+                      style: const TextStyle(color: AppColors.error),
                     ),
                   ),
                 ],

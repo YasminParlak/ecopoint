@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 class CollectionPoint {
   final String id;
   final String name;
@@ -67,7 +68,7 @@ class CollectionPoint {
     } catch (e) {
       // Если парсинг упал -> оставляем пустые списки
       // Тогда _hasSchedule будет false -> isOpenNow вернет флаг isOpen (true/false)
-      print('PARSING ERROR for ${map['name']}: $e');
+      debugPrint('PARSING ERROR for ${map['name']}: $e');
     }
 
     return CollectionPoint(
