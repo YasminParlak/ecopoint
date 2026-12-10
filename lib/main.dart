@@ -4,29 +4,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/constants/env.dart';
 import 'core/constants/colors.dart';
 import 'core/constants/text_styles.dart';
+import 'core/widgets/reminder_banner.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
+import 'services/settings_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Инициализация Supabase
   await Supabase.initialize(
     url: Env.supabaseUrl,
     publishableKey: Env.supabaseAnonKey,
   );
+  await SettingsService.instance.load();
 
-  // Подписка на изменения авторизации для синхронизации избранного
   AuthService.instance.authStateChanges.listen((state) async {
     switch (state.event) {
       case AuthChangeEvent.signedIn:
       case AuthChangeEvent.initialSession:
-        // При входе или восстановлении сессии — синхронизируем избранное
         await FavoritesService().syncOnLogin();
         break;
       case AuthChangeEvent.signedOut:
-        // При выходе — очищаем локальное зеркало
         await FavoritesService().clearLocalOnLogout();
         break;
       default:
@@ -45,12 +44,11 @@ class EcoPointApp extends StatelessWidget {
     return MaterialApp(
       title: 'EcoPoint',
       debugShowCheckedModeBanner: false,
+      builder: (context, child) => ReminderBanner(child: child ?? const SizedBox.shrink()),
       theme: ThemeData(
         primaryColor: AppColors.primaryGreen,
         scaffoldBackgroundColor: AppColors.background,
-        textTheme: GoogleFonts.manropeTextTheme(
-          ThemeData.light().textTheme,
-        ).copyWith(
+        textTheme: GoogleFonts.manropeTextTheme(ThemeData.light().textTheme).copyWith(
           bodyLarge: AppTextStyles.body,
           bodyMedium: AppTextStyles.body,
           titleLarge: AppTextStyles.h1,
@@ -58,9 +56,7 @@ class EcoPointApp extends StatelessWidget {
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ),

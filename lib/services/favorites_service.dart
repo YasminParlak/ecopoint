@@ -1,11 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_service.dart';
 
 class FavoritesService {
   static const String _key = 'favorite_point_ids';
+
+  /// Общая ревизия избранного: экраны подписываются и обновляются без опроса
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
   final SupabaseClient _client = Supabase.instance.client;
   final AuthService _auth = AuthService.instance;
+
+  void _bump() => revision.value++;
 
   Future<List<String>> getFavoriteIds() async {
     final prefs = await SharedPreferences.getInstance();
@@ -49,6 +56,7 @@ class FavoritesService {
         }
       } catch (_) {}
     }
+    _bump();
     return nowFavorite;
   }
 
@@ -72,10 +80,12 @@ class FavoritesService {
       final ids = rows.map((r) => r['point_id'] as String).toList();
       await prefs.setStringList(_key, ids);
     } catch (_) {}
+    _bump();
   }
 
   Future<void> clearLocalOnLogout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
+    _bump();
   }
 }
