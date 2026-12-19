@@ -6,6 +6,7 @@ import '../../core/constants/app_strings.dart';
 import '../../core/widgets/eco_button.dart';
 import '../../services/auth_service.dart';
 import '../../services/favorites_service.dart';
+import '../../services/visits_service.dart';
 import 'auth_screen.dart';
 import 'settings_screen.dart';
 
@@ -31,6 +32,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _favCount = 0;
   StreamSubscription? _authSub;
   VoidCallback? _favListener;
+  int _visitCount = 0;
+  VoidCallback? _visitListener;
 
   @override
   void initState() {
@@ -48,6 +51,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) _updateFavCount();
     };
     FavoritesService.revision.addListener(_favListener!);
+
+     _visitListener = () { if (mounted) _updateVisitCount(); };
+    VisitsService.revision.addListener(_visitListener!);
+    _updateVisitCount();
   }
 
   @override
@@ -56,10 +63,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_favListener != null) {
       FavoritesService.revision.removeListener(_favListener!);
     }
+    if (_visitListener != null) VisitsService.revision.removeListener(_visitListener!);
     super.dispose();
   }
 
+  Future<void> _updateVisitCount() async {
+    final c = await VisitsService().count();
+    if (mounted) setState(() => _visitCount = c);
+  }
+
   Future<void> _loadUser() async {
+    _updateVisitCount();
     if (!AuthService.instance.isLoggedIn) {
       if (mounted) {
         setState(() {
@@ -260,7 +274,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             Expanded(child: _buildStatCard('$_favCount', 'В избранном', Icons.star, AppColors.accentOrange)),
             const SizedBox(width: 12),
-            Expanded(child: _buildStatCard('0', 'Посещено', Icons.check_circle, AppColors.primaryGreen)),
+            Expanded(child: _buildStatCard('$_visitCount', 'Посещено', Icons.check_circle, AppColors.primaryGreen)),
           ],
         ),
         const SizedBox(height: 24),

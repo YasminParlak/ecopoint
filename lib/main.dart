@@ -9,6 +9,8 @@ import 'features/onboarding/onboarding_screen.dart';
 import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
 import 'services/settings_service.dart';
+import 'core/widgets/checkin_banner.dart'; 
+import 'services/visits_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,9 +26,11 @@ void main() async {
       case AuthChangeEvent.signedIn:
       case AuthChangeEvent.initialSession:
         await FavoritesService().syncOnLogin();
+        await VisitsService().syncOnLogin();
         break;
       case AuthChangeEvent.signedOut:
         await FavoritesService().clearLocalOnLogout();
+        await VisitsService().clearLocalOnLogout();
         break;
       default:
         break;
@@ -44,7 +48,9 @@ class EcoPointApp extends StatelessWidget {
     return MaterialApp(
       title: 'EcoPoint',
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => ReminderBanner(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => ReminderBanner(
+        child: CheckInBanner(child: child ?? const SizedBox.shrink()),
+      ),
       theme: ThemeData(
         primaryColor: AppColors.primaryGreen,
         scaffoldBackgroundColor: AppColors.background,
