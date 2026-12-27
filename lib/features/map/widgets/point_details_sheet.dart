@@ -6,6 +6,7 @@ import '../../../core/constants/text_styles.dart';
 import '../../../models/collection_point.dart';
 import '../../../services/favorites_service.dart';
 import '../../../services/settings_service.dart';
+import '../../../services/share_service.dart';
 
 class PointDetailsSheet extends StatefulWidget {
   final CollectionPoint point;
@@ -28,7 +29,7 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
     _loadPos();
   }
 
-   Future<void> _loadPos() async {
+  Future<void> _loadPos() async {
     Position? p;
     try {
       p = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.medium)
@@ -56,6 +57,19 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
           duration: const Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
           backgroundColor: _isFavorite ? AppColors.primaryGreen : AppColors.textSecondary,
+        ),
+      );
+    }
+  }
+
+  Future<void> _share() async {
+    final copied = await ShareService.sharePoint(widget.point);
+    if (copied && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Текст скопирован в буфер обмена'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.accentOrange,
         ),
       );
     }
@@ -119,7 +133,6 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
           ),
           const SizedBox(height: 16),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
@@ -131,6 +144,31 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
                 ),
               ),
               const SizedBox(width: 8),
+              IconButton(
+                icon: Icon(Icons.share, color: AppColors.textSecondary, size: 22),
+                onPressed: _share,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                icon: Icon(
+                  _isFavorite ? Icons.star : Icons.star_border,
+                  color: _isFavorite ? AppColors.accentOrange : AppColors.textSecondary,
+                  size: 28,
+                ),
+                onPressed: _toggleFavorite,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
@@ -145,20 +183,31 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              IconButton(
-                icon: Icon(
-                  _isFavorite ? Icons.star : Icons.star_border,
-                  color: _isFavorite ? AppColors.accentOrange : AppColors.textSecondary,
-                  size: 28,
+              if (dist != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.chipBackground,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.near_me, size: 14, color: AppColors.primaryGreen),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${SettingsService.instance.formatDistance(dist)} по прямой',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.primaryGreen,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                onPressed: _toggleFavorite,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -171,23 +220,6 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
             ],
           ),
           const SizedBox(height: 12),
-          if (dist != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.near_me, size: 16, color: AppColors.primaryGreen),
-                  const SizedBox(width: 4),
-                  Text(
-                    SettingsService.instance.formatDistance(dist),
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.primaryGreen,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),

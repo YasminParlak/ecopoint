@@ -11,6 +11,7 @@ import 'auth_screen.dart';
 import 'settings_screen.dart';
 import '../../core/widgets/achievements_section.dart';
 
+
 class ProfileScreen extends StatefulWidget {
   final bool isLoggedIn;
   final VoidCallback onLogin;
@@ -282,6 +283,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 24),
         const AchievementsSection(),
         const SizedBox(height: 24),
+      
 
         // Настройки (переход в полноценный экран)
         Text('Настройки', style: AppTextStyles.h3),

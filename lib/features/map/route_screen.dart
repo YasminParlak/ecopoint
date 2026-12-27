@@ -8,6 +8,7 @@ import '../../models/collection_point.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../services/settings_service.dart';
+import '../../services/share_service.dart';
 
 class RouteScreen extends StatefulWidget {
   final CollectionPoint point;
@@ -21,6 +22,7 @@ class RouteScreen extends StatefulWidget {
 class _RouteScreenState extends State<RouteScreen> {
   Position? _userPosition;
   bool _isLoading = true;
+  bool _rebuilding = false;
   String? _error;
 
   List<MapObject> _mapObjects = [];
@@ -33,6 +35,16 @@ class _RouteScreenState extends State<RouteScreen> {
   bool _osrmWorked = false;
 
   double get _routeUpdateThreshold => SettingsService.instance.routeRecalcThreshold;
+
+  bool get _arrived =>
+      _userPosition != null &&
+      Geolocator.distanceBetween(
+            _userPosition!.latitude,
+            _userPosition!.longitude,
+            widget.point.latitude,
+            widget.point.longitude,
+          ) <
+          60;
 
   @override
   void initState() {
@@ -113,6 +125,7 @@ class _RouteScreenState extends State<RouteScreen> {
     }
 
     _followUser();
+    if (mounted) setState(() {});
   }
 
   void _updateUserMarker() {
@@ -178,7 +191,8 @@ class _RouteScreenState extends State<RouteScreen> {
   }
 
   Future<void> _rebuildRoute() async {
-    if (_userPosition == null) return;
+    if (_userPosition == null || _rebuilding) return;
+    setState(() => _rebuilding = true);
 
     final start = '${_userPosition!.longitude},${_userPosition!.latitude}';
     final end = '${widget.point.longitude},${widget.point.latitude}';
@@ -199,12 +213,14 @@ class _RouteScreenState extends State<RouteScreen> {
               longitude: (list[0] as num).toDouble(),
             );
           }).toList();
+          if (!mounted) return;
           setState(() {
             _osrmWorked = true;
             _distanceM = (data['routes'][0]['distance'] as num).toDouble();
             _durationS = (data['routes'][0]['duration'] as num).toDouble();
             _mapObjects.removeWhere((obj) => obj.mapId.value == 'route_line');
             _mapObjects.add(_line(routePoints));
+            _rebuilding = false;
           });
           return;
         }
@@ -213,7 +229,11 @@ class _RouteScreenState extends State<RouteScreen> {
       debugPrint('OSRM rebuild failed: $e');
     }
 
-    setState(_applyStraightFallback);
+    if (!mounted) return;
+    setState(() {
+      _applyStraightFallback();
+      _rebuilding = false;
+    });
   }
 
   Future<void> _buildSmartRoute() async {
@@ -256,6 +276,7 @@ class _RouteScreenState extends State<RouteScreen> {
         debugPrint('OSRM failed, using straight line: $e');
       }
 
+      if (!mounted) return;
       setState(() {
         _osrmWorked = osrmWorked;
         if (!osrmWorked || routePoints.isEmpty) {
@@ -367,6 +388,36 @@ class _RouteScreenState extends State<RouteScreen> {
     );
   }
 
+  Future<void> _share() async {
+    final copied = await ShareService.sharePoint(widget.point);
+    if (copied && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Текст скопирован в буфер обмена'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.accentOrange,
+        ),
+      );
+    }
+  }
+
+  Widget _statusChip() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: (widget.point.isOpenNow ? AppColors.success : AppColors.error)
+              .withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          widget.point.isOpenNow ? 'ОТКРЫТО' : 'ЗАКРЫТО',
+          style: AppTextStyles.caption.copyWith(
+            color: widget.point.isOpenNow ? AppColors.success : AppColors.error,
+            fontWeight: FontWeight.bold,
+            fontSize: 11,
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     Theme.of(context);
@@ -387,28 +438,51 @@ class _RouteScreenState extends State<RouteScreen> {
         elevation: 0,
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: AppColors.accentOrange))
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(color: AppColors.accentOrange),
+                  const SizedBox(height: 16),
+                  Text('Строим маршрут…', style: AppTextStyles.bodySecondary),
+                ],
+              ),
+            )
           : _error != null
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.error_outline, size: 48, color: AppColors.error),
-                        const SizedBox(height: 16),
-                        Text(_error!, textAlign: TextAlign.center, style: AppTextStyles.bodySecondary),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _buildSmartRoute,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryGreen,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    child: Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
                           ),
-                          child: const Text('Повторить'),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.error_outline, size: 48, color: AppColors.error),
+                          const SizedBox(height: 16),
+                          Text(_error!, textAlign: TextAlign.center, style: AppTextStyles.bodySecondary),
+                          const SizedBox(height: 16),
+                          ElevatedButton(
+                            onPressed: _buildSmartRoute,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primaryGreen,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: const Text('Повторить'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -426,6 +500,55 @@ class _RouteScreenState extends State<RouteScreen> {
                       },
                       mapObjects: _mapObjects,
                     ),
+                    if (_rebuilding || _arrived)
+                      Positioned(
+                        top: 12,
+                        left: 16,
+                        right: 16,
+                        child: Center(
+                          child: Material(
+                            color: _rebuilding ? AppColors.surface : AppColors.primaryGreen,
+                            borderRadius: BorderRadius.circular(20),
+                            elevation: 6,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_rebuilding) ...[
+                                    SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.primaryGreen,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Пересчитываю маршрут…',
+                                      style: AppTextStyles.caption.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ] else ...[
+                                    const Icon(Icons.eco, size: 16, color: Colors.white),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Вы у пункта 🌱',
+                                      style: AppTextStyles.caption.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       right: 16,
                       bottom: 272,
@@ -434,9 +557,13 @@ class _RouteScreenState extends State<RouteScreen> {
                         heroTag: 'follow_toggle',
                         backgroundColor: follow ? AppColors.primaryGreen : AppColors.surface,
                         onPressed: () => SettingsService.instance.setFollow(!follow),
-                        child: Icon(
-                          follow ? Icons.my_location : Icons.location_searching,
-                          color: follow ? Colors.white : AppColors.primaryGreen,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: Icon(
+                            follow ? Icons.my_location : Icons.location_searching,
+                            key: ValueKey<bool>(follow),
+                            color: follow ? Colors.white : AppColors.primaryGreen,
+                          ),
                         ),
                       ),
                     ),
@@ -455,103 +582,117 @@ class _RouteScreenState extends State<RouteScreen> {
                       bottom: 0,
                       left: 0,
                       right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.15),
-                              blurRadius: 10,
-                              offset: const Offset(0, -2),
-                            ),
-                          ],
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(begin: 0, end: 1),
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, v, child) => Transform.translate(
+                          offset: Offset(0, (1 - v) * 48),
+                          child: Opacity(opacity: v, child: child),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Center(
-                              child: Container(
-                                width: 40,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: AppColors.divider,
-                                  borderRadius: BorderRadius.circular(2),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.15),
+                                blurRadius: 10,
+                                offset: const Offset(0, -2),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 40,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.divider,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    widget.point.name,
-                                    style: AppTextStyles.h3.copyWith(fontSize: 18),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: (widget.point.isOpenNow ? AppColors.success : AppColors.error)
-                                        .withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    widget.point.isOpenNow ? 'ОТКРЫТО' : 'ЗАКРЫТО',
-                                    style: AppTextStyles.caption.copyWith(
-                                      color: widget.point.isOpenNow ? AppColors.success : AppColors.error,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
+                              const SizedBox(height: 14),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      widget.point.name,
+                                      style: AppTextStyles.h3.copyWith(fontSize: 18),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(widget.point.address, style: AppTextStyles.bodySecondary),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Icon(Icons.route, size: 18, color: AppColors.primaryGreen),
-                                const SizedBox(width: 6),
-                                Text(
-                                  SettingsService.instance.formatDistance(_distanceM),
-                                  style: AppTextStyles.body.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryGreen,
+                                  const SizedBox(width: 8),
+                                  IconButton(
+                                    icon: Icon(Icons.share, color: AppColors.textSecondary, size: 22),
+                                    onPressed: _share,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _statusChip(),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.route, size: 16, color: AppColors.primaryGreen),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        SettingsService.instance.formatDistance(_distanceM),
+                                        style: AppTextStyles.body.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryGreen,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _osrmWorked ? 'по дороге' : 'по прямой',
+                                        style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.schedule, size: 16, color: AppColors.textSecondary),
+                                      const SizedBox(width: 4),
+                                      Text('~$mins мин', style: AppTextStyles.bodySecondary),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(widget.point.address, style: AppTextStyles.bodySecondary),
+                              const SizedBox(height: 16),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 48,
+                                child: ElevatedButton.icon(
+                                  onPressed: () => Navigator.pop(context),
+                                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                                  label: const Text('Вернуться к карте'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primaryGreen,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _osrmWorked ? 'по дороге' : 'по прямой',
-                                  style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-                                ),
-                                const SizedBox(width: 16),
-                                Icon(Icons.schedule, size: 18, color: AppColors.textSecondary),
-                                const SizedBox(width: 6),
-                                Text('~$mins мин', style: AppTextStyles.bodySecondary),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 48,
-                              child: ElevatedButton.icon(
-                                onPressed: () => Navigator.pop(context),
-                                icon: const Icon(Icons.arrow_back, color: Colors.white),
-                                label: const Text('Вернуться к карте'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primaryGreen,
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
