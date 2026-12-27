@@ -61,6 +61,7 @@ class GuideScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -156,7 +157,7 @@ class GuideScreen extends StatelessWidget {
             ),
 
             // Стрелка вправо
-            const Icon(
+             Icon(
               Icons.chevron_right,
               color: AppColors.textSecondary,
               size: 24,

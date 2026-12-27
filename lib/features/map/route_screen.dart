@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:yandex_mapkit/yandex_mapkit.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import '../../models/collection_point.dart';
+import '../../core/constants/colors.dart';
+import '../../core/constants/text_styles.dart';
+import '../../services/settings_service.dart';
 
 class RouteScreen extends StatefulWidget {
   final CollectionPoint point;
@@ -22,21 +25,36 @@ class _RouteScreenState extends State<RouteScreen> {
 
   List<MapObject> _mapObjects = [];
   YandexMapController? _mapController;
-
-  // Подписка на поток геолокации
   StreamSubscription<Position>? _positionStream;
+  VoidCallback? _settingsListener;
 
-  // Порог перерисовки маршрута (в метрах)
-  static const double _routeUpdateThreshold = 50.0;
+  double _distanceM = 0;
+  double _durationS = 0;
+  bool _osrmWorked = false;
+
+  double get _routeUpdateThreshold => SettingsService.instance.routeRecalcThreshold;
 
   @override
   void initState() {
     super.initState();
+    _settingsListener = () {
+      if (mounted) setState(() {});
+    };
+    SettingsService.instance.addListener(_settingsListener!);
     _buildSmartRoute();
   }
 
+  @override
+  void dispose() {
+    _positionStream?.cancel();
+    if (_settingsListener != null) {
+      SettingsService.instance.removeListener(_settingsListener!);
+    }
+    super.dispose();
+  }
+
   Future<bool> _ensureLocationPermission() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       if (mounted) {
         setState(() {
@@ -47,7 +65,7 @@ class _RouteScreenState extends State<RouteScreen> {
       return false;
     }
 
-    LocationPermission permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
@@ -55,8 +73,7 @@ class _RouteScreenState extends State<RouteScreen> {
         permission == LocationPermission.deniedForever) {
       if (mounted) {
         setState(() {
-          _error =
-              'Нет доступа к геолокации. Разрешите его в настройках приложения';
+          _error = 'Нет доступа к геолокации. Разрешите его в настройках приложения';
           _isLoading = false;
         });
       }
@@ -65,66 +82,43 @@ class _RouteScreenState extends State<RouteScreen> {
     return true;
   }
 
-  @override
-  void dispose() {
-    _positionStream?.cancel();
-    super.dispose();
-  }
-
-  /// Запускает отслеживание позиции пользователя
   void _startPositionTracking() {
-    // Отменяем предыдущую подписку, если была
     _positionStream?.cancel();
-
-    // Слушаем обновления позиции каждые 5 метров или 5 секунд
     _positionStream = Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 5,
         intervalDuration: const Duration(seconds: 5),
       ),
-    ).listen((Position position) {
-      _onUserPositionChanged(position);
-    });
+    ).listen(_onUserPositionChanged);
   }
 
-  /// Реагирует на изменение позиции пользователя
   Future<void> _onUserPositionChanged(Position newPosition) async {
     if (!mounted) return;
-
     final oldPosition = _userPosition;
     _userPosition = newPosition;
 
-    // 1. Обновляем маркер пользователя на карте
     _updateUserMarker();
 
-    // 2. Если пользователь ушёл далеко от маршрута — перерисовываем его
     if (oldPosition != null) {
-      final distance = Geolocator.distanceBetween(
+      final moved = Geolocator.distanceBetween(
         oldPosition.latitude,
         oldPosition.longitude,
         newPosition.latitude,
         newPosition.longitude,
       );
-
-      if (distance > _routeUpdateThreshold) {
+      if (moved > _routeUpdateThreshold) {
         await _rebuildRoute();
       }
     }
 
-    // 3. Двигаем камеру за пользователем (плавно)
     _followUser();
   }
 
-  /// Обновляет только маркер пользователя (быстро, без перерисовки маршрута)
   void _updateUserMarker() {
     if (_userPosition == null) return;
-
     setState(() {
-      // Удаляем старый маркер пользователя
       _mapObjects.removeWhere((obj) => obj.mapId.value == 'user_marker');
-
-      // Добавляем новый
       _mapObjects.add(
         PlacemarkMapObject(
           mapId: const MapObjectId('user_marker'),
@@ -134,8 +128,7 @@ class _RouteScreenState extends State<RouteScreen> {
           ),
           icon: PlacemarkIcon.single(
             PlacemarkIconStyle(
-              image: BitmapDescriptor.fromAssetImage(
-                  'assets/icons/user_marker.png'),
+              image: BitmapDescriptor.fromAssetImage('assets/icons/user_marker.png'),
               scale: 0.4,
             ),
           ),
@@ -144,10 +137,9 @@ class _RouteScreenState extends State<RouteScreen> {
     });
   }
 
-  /// Плавно двигает камеру к пользователю
   void _followUser() {
+    if (!SettingsService.instance.followCamera) return;
     if (_userPosition == null || _mapController == null) return;
-
     _mapController!.moveCamera(
       CameraUpdate.newCameraPosition(
         CameraPosition(
@@ -155,34 +147,51 @@ class _RouteScreenState extends State<RouteScreen> {
             latitude: _userPosition!.latitude,
             longitude: _userPosition!.longitude,
           ),
-          zoom: 15, // Приближаем при движении
+          zoom: 15,
         ),
       ),
       animation: const MapAnimation(type: MapAnimationType.smooth, duration: 1),
     );
   }
 
-  /// Пересоздаёт маршрут от текущей позиции пользователя
+  PolylineMapObject _line(List<Point> points) => PolylineMapObject(
+        mapId: const MapObjectId('route_line'),
+        polyline: Polyline(points: points),
+        strokeColor: AppColors.primaryGreen,
+        strokeWidth: 6.0,
+      );
+
+  void _applyStraightFallback() {
+    _osrmWorked = false;
+    _distanceM = Geolocator.distanceBetween(
+      _userPosition!.latitude,
+      _userPosition!.longitude,
+      widget.point.latitude,
+      widget.point.longitude,
+    );
+    _durationS = _distanceM / 13.9;
+    _mapObjects.removeWhere((obj) => obj.mapId.value == 'route_line');
+    _mapObjects.add(_line([
+      Point(latitude: _userPosition!.latitude, longitude: _userPosition!.longitude),
+      Point(latitude: widget.point.latitude, longitude: widget.point.longitude),
+    ]));
+  }
+
   Future<void> _rebuildRoute() async {
     if (_userPosition == null) return;
 
     final start = '${_userPosition!.longitude},${_userPosition!.latitude}';
     final end = '${widget.point.longitude},${widget.point.latitude}';
-
     final url = Uri.parse(
       'http://router.project-osrm.org/route/v1/driving/$start;$end?overview=full&geometries=geojson',
     );
 
     try {
       final response = await http.get(url).timeout(const Duration(seconds: 10));
-
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-
         if (data['code'] == 'Ok' && data['routes'].isNotEmpty) {
-          final coordinates =
-              data['routes'][0]['geometry']['coordinates'] as List;
-
+          final coordinates = data['routes'][0]['geometry']['coordinates'] as List;
           final routePoints = coordinates.map<Point>((coord) {
             final list = coord as List;
             return Point(
@@ -190,20 +199,12 @@ class _RouteScreenState extends State<RouteScreen> {
               longitude: (list[0] as num).toDouble(),
             );
           }).toList();
-
           setState(() {
-            // Удаляем старую линию маршрута
+            _osrmWorked = true;
+            _distanceM = (data['routes'][0]['distance'] as num).toDouble();
+            _durationS = (data['routes'][0]['duration'] as num).toDouble();
             _mapObjects.removeWhere((obj) => obj.mapId.value == 'route_line');
-
-            // Добавляем новую
-            _mapObjects.add(
-              PolylineMapObject(
-                mapId: const MapObjectId('route_line'),
-                polyline: Polyline(points: routePoints),
-                strokeColor: Colors.green,
-                strokeWidth: 6.0,
-              ),
-            );
+            _mapObjects.add(_line(routePoints));
           });
           return;
         }
@@ -212,39 +213,20 @@ class _RouteScreenState extends State<RouteScreen> {
       debugPrint('OSRM rebuild failed: $e');
     }
 
-    // Fallback: прямая линия, если OSRM не ответил
-    setState(() {
-      _mapObjects.removeWhere((obj) => obj.mapId.value == 'route_line');
-      _mapObjects.add(
-        PolylineMapObject(
-          mapId: const MapObjectId('route_line'),
-          polyline: Polyline(points: [
-            Point(
-                latitude: _userPosition!.latitude,
-                longitude: _userPosition!.longitude),
-            Point(
-                latitude: widget.point.latitude,
-                longitude: widget.point.longitude),
-          ]),
-          strokeColor: Colors.green,
-          strokeWidth: 6.0,
-        ),
-      );
-    });
+    setState(_applyStraightFallback);
   }
 
-  /// Первоначальная загрузка маршрута
   Future<void> _buildSmartRoute() async {
     try {
       final hasPermission = await _ensureLocationPermission();
       if (!hasPermission) return;
+
       _userPosition = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
       );
 
       final start = '${_userPosition!.longitude},${_userPosition!.latitude}';
       final end = '${widget.point.longitude},${widget.point.latitude}';
-
       final url = Uri.parse(
         'http://router.project-osrm.org/route/v1/driving/$start;$end?overview=full&geometries=geojson',
       );
@@ -253,16 +235,11 @@ class _RouteScreenState extends State<RouteScreen> {
       bool osrmWorked = false;
 
       try {
-        final response =
-            await http.get(url).timeout(const Duration(seconds: 10));
-
+        final response = await http.get(url).timeout(const Duration(seconds: 10));
         if (response.statusCode == 200) {
           final data = json.decode(response.body);
-
           if (data['code'] == 'Ok' && data['routes'].isNotEmpty) {
-            final coordinates =
-                data['routes'][0]['geometry']['coordinates'] as List;
-
+            final coordinates = data['routes'][0]['geometry']['coordinates'] as List;
             routePoints = coordinates.map<Point>((coord) {
               final list = coord as List;
               return Point(
@@ -270,7 +247,8 @@ class _RouteScreenState extends State<RouteScreen> {
                 longitude: (list[0] as num).toDouble(),
               );
             }).toList();
-
+            _distanceM = (data['routes'][0]['distance'] as num).toDouble();
+            _durationS = (data['routes'][0]['duration'] as num).toDouble();
             osrmWorked = true;
           }
         }
@@ -278,33 +256,20 @@ class _RouteScreenState extends State<RouteScreen> {
         debugPrint('OSRM failed, using straight line: $e');
       }
 
-      if (!osrmWorked || routePoints.isEmpty) {
-        routePoints = [
-          Point(
-              latitude: _userPosition!.latitude,
-              longitude: _userPosition!.longitude),
-          Point(
-              latitude: widget.point.latitude,
-              longitude: widget.point.longitude),
-        ];
-      }
-
       setState(() {
+        _osrmWorked = osrmWorked;
+        if (!osrmWorked || routePoints.isEmpty) {
+          _applyStraightFallback();
+          routePoints = [
+            Point(latitude: _userPosition!.latitude, longitude: _userPosition!.longitude),
+            Point(latitude: widget.point.latitude, longitude: widget.point.longitude),
+          ];
+        }
         _mapObjects = [
-          // Линия маршрута
-          PolylineMapObject(
-            mapId: const MapObjectId('route_line'),
-            polyline: Polyline(points: routePoints),
-            strokeColor: Colors.green,
-            strokeWidth: 6.0,
-          ),
-
-          // Маркер назначения (цвет зависит от статуса)
+          _line(routePoints),
           PlacemarkMapObject(
             mapId: const MapObjectId('destination_marker'),
-            point: Point(
-                latitude: widget.point.latitude,
-                longitude: widget.point.longitude),
+            point: Point(latitude: widget.point.latitude, longitude: widget.point.longitude),
             icon: PlacemarkIcon.single(
               PlacemarkIconStyle(
                 image: BitmapDescriptor.fromAssetImage(
@@ -316,18 +281,12 @@ class _RouteScreenState extends State<RouteScreen> {
               ),
             ),
           ),
-
-          // Маркер пользователя
           PlacemarkMapObject(
             mapId: const MapObjectId('user_marker'),
-            point: Point(
-              latitude: _userPosition!.latitude,
-              longitude: _userPosition!.longitude,
-            ),
+            point: Point(latitude: _userPosition!.latitude, longitude: _userPosition!.longitude),
             icon: PlacemarkIcon.single(
               PlacemarkIconStyle(
-                image: BitmapDescriptor.fromAssetImage(
-                    'assets/icons/user_marker.png'),
+                image: BitmapDescriptor.fromAssetImage('assets/icons/user_marker.png'),
                 scale: 0.4,
               ),
             ),
@@ -341,18 +300,18 @@ class _RouteScreenState extends State<RouteScreen> {
           _fitCameraToRoute(routePoints);
         }
       });
-      // ✅ Запускаем отслеживание позиции после загрузки
 
       _startPositionTracking();
     } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  /// Подбирает зум под весь маршрут
   void _fitCameraToRoute(List<Point> points) {
     if (points.isEmpty || _mapController == null) return;
 
@@ -361,7 +320,7 @@ class _RouteScreenState extends State<RouteScreen> {
     double minLon = points.first.longitude;
     double maxLon = points.first.longitude;
 
-    for (var p in points) {
+    for (final p in points) {
       if (p.latitude < minLat) minLat = p.latitude;
       if (p.latitude > maxLat) maxLat = p.latitude;
       if (p.longitude < minLon) minLon = p.longitude;
@@ -370,12 +329,10 @@ class _RouteScreenState extends State<RouteScreen> {
 
     final centerLat = (minLat + maxLat) / 2;
     final centerLon = (minLon + maxLon) / 2;
-
     final latDiff = maxLat - minLat;
     final lonDiff = maxLon - minLon;
     final maxDiff = latDiff > lonDiff ? latDiff : lonDiff;
 
-    // минимальный зум до 10 (чтобы не показывать весь мир)
     double zoom;
     if (maxDiff < 0.01) {
       zoom = 15;
@@ -385,36 +342,52 @@ class _RouteScreenState extends State<RouteScreen> {
       zoom = 12;
     } else if (maxDiff < 0.2) {
       zoom = 11;
-    } else if (maxDiff < 0.5) {
-      zoom = 10;
     } else {
       zoom = 10;
     }
 
     _mapController!.moveCamera(
       CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: Point(latitude: centerLat, longitude: centerLon),
-          zoom: zoom,
-        ),
+        CameraPosition(target: Point(latitude: centerLat, longitude: centerLon), zoom: zoom),
       ),
       animation: const MapAnimation(type: MapAnimationType.smooth, duration: 1),
     );
   }
 
+  void _centerOnMe() {
+    if (_userPosition == null) return;
+    _mapController?.moveCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(
+          target: Point(latitude: _userPosition!.latitude, longitude: _userPosition!.longitude),
+          zoom: 16,
+        ),
+      ),
+      animation: const MapAnimation(type: MapAnimationType.smooth, duration: 0.5),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
+    final mins = (_durationS / 60).round();
+    final follow = SettingsService.instance.followCamera;
+
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text('Маршрут до "${widget.point.name}"'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
+        title: Text(
+          'Маршрут до "${widget.point.name}"',
+          style: AppTextStyles.h3,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        backgroundColor: AppColors.background,
+        foregroundColor: AppColors.textPrimary,
         elevation: 0,
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: Colors.orange),
-            )
+          ? Center(child: CircularProgressIndicator(color: AppColors.accentOrange))
           : _error != null
               ? Center(
                   child: Padding(
@@ -422,13 +395,17 @@ class _RouteScreenState extends State<RouteScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.error_outline,
-                            size: 48, color: Colors.red),
+                        Icon(Icons.error_outline, size: 48, color: AppColors.error),
                         const SizedBox(height: 16),
-                        Text(_error!, textAlign: TextAlign.center),
+                        Text(_error!, textAlign: TextAlign.center, style: AppTextStyles.bodySecondary),
                         const SizedBox(height: 16),
                         ElevatedButton(
                           onPressed: _buildSmartRoute,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryGreen,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
                           child: const Text('Повторить'),
                         ),
                       ],
@@ -440,62 +417,52 @@ class _RouteScreenState extends State<RouteScreen> {
                     YandexMap(
                       onMapCreated: (controller) {
                         _mapController = controller;
-                        // ✅ Если данные уже загружены — центрируем сразу
                         if (_userPosition != null && _mapObjects.isNotEmpty) {
-                          final routeLine = _mapObjects
-                              .whereType<PolylineMapObject>()
-                              .firstOrNull;
-                          if (routeLine != null &&
-                              routeLine.polyline.points.isNotEmpty) {
+                          final routeLine = _mapObjects.whereType<PolylineMapObject>().firstOrNull;
+                          if (routeLine != null && routeLine.polyline.points.isNotEmpty) {
                             _fitCameraToRoute(routeLine.polyline.points);
                           }
                         }
                       },
                       mapObjects: _mapObjects,
                     ),
-                    // Кнопка "Центрировать на мне"
+                    Positioned(
+                      right: 16,
+                      bottom: 272,
+                      child: FloatingActionButton(
+                        mini: true,
+                        heroTag: 'follow_toggle',
+                        backgroundColor: follow ? AppColors.primaryGreen : AppColors.surface,
+                        onPressed: () => SettingsService.instance.setFollow(!follow),
+                        child: Icon(
+                          follow ? Icons.my_location : Icons.location_searching,
+                          color: follow ? Colors.white : AppColors.primaryGreen,
+                        ),
+                      ),
+                    ),
                     Positioned(
                       right: 16,
                       bottom: 220,
                       child: FloatingActionButton(
                         mini: true,
-                        backgroundColor: Colors.white,
-                        onPressed: () {
-                          if (_userPosition != null) {
-                            _mapController?.moveCamera(
-                              CameraUpdate.newCameraPosition(
-                                CameraPosition(
-                                  target: Point(
-                                    latitude: _userPosition!.latitude,
-                                    longitude: _userPosition!.longitude,
-                                  ),
-                                  zoom: 16,
-                                ),
-                              ),
-                              animation: const MapAnimation(
-                                  type: MapAnimationType.smooth, duration: 0.5),
-                            );
-                          }
-                        },
-                        child:
-                            const Icon(Icons.my_location, color: Colors.green),
+                        heroTag: 'center_me',
+                        backgroundColor: AppColors.surface,
+                        onPressed: _centerOnMe,
+                        child: Icon(Icons.center_focus_strong, color: AppColors.primaryGreen),
                       ),
                     ),
-
-                    // Информационная панель снизу
                     Positioned(
                       bottom: 0,
                       left: 0,
                       right: 0,
                       child: Container(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 60),
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(24)),
+                          color: AppColors.surface,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.1),
+                              color: Colors.black.withValues(alpha: 0.15),
                               blurRadius: 10,
                               offset: const Offset(0, -2),
                             ),
@@ -505,37 +472,38 @@ class _RouteScreenState extends State<RouteScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Center(
+                              child: Container(
+                                width: 40,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: AppColors.divider,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: Text(
                                     widget.point.name,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                    style: AppTextStyles.h3.copyWith(fontSize: 18),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: (widget.point.isOpenNow
-                                            ? Colors.green
-                                            : Colors.red)
+                                    color: (widget.point.isOpenNow ? AppColors.success : AppColors.error)
                                         .withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    widget.point.isOpenNow
-                                        ? "ОТКРЫТО"
-                                        : "ЗАКРЫТО",
-                                    style: TextStyle(
-                                      color: widget.point.isOpenNow
-                                          ? Colors.green
-                                          : Colors.red,
+                                    widget.point.isOpenNow ? 'ОТКРЫТО' : 'ЗАКРЫТО',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: widget.point.isOpenNow ? AppColors.success : AppColors.error,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 11,
                                     ),
@@ -544,10 +512,29 @@ class _RouteScreenState extends State<RouteScreen> {
                               ],
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              widget.point.address,
-                              style: TextStyle(
-                                  color: Colors.grey[700], fontSize: 14),
+                            Text(widget.point.address, style: AppTextStyles.bodySecondary),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Icon(Icons.route, size: 18, color: AppColors.primaryGreen),
+                                const SizedBox(width: 6),
+                                Text(
+                                  SettingsService.instance.formatDistance(_distanceM),
+                                  style: AppTextStyles.body.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryGreen,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _osrmWorked ? 'по дороге' : 'по прямой',
+                                  style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+                                ),
+                                const SizedBox(width: 16),
+                                Icon(Icons.schedule, size: 18, color: AppColors.textSecondary),
+                                const SizedBox(width: 6),
+                                Text('~$mins мин', style: AppTextStyles.bodySecondary),
+                              ],
                             ),
                             const SizedBox(height: 16),
                             SizedBox(
@@ -555,17 +542,12 @@ class _RouteScreenState extends State<RouteScreen> {
                               height: 48,
                               child: ElevatedButton.icon(
                                 onPressed: () => Navigator.pop(context),
-                                icon: const Icon(
-                                  Icons.arrow_back,
-                                  color: Colors.white,
-                                ),
+                                icon: const Icon(Icons.arrow_back, color: Colors.white),
                                 label: const Text('Вернуться к карте'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.green,
+                                  backgroundColor: AppColors.primaryGreen,
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
                               ),
                             ),

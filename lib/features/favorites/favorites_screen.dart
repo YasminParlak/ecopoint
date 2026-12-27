@@ -100,10 +100,11 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     if (_isLoading) {
-      return const Scaffold(
+      return  Scaffold(
         backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(color: Colors.orange)),
+        body: const Center(child: CircularProgressIndicator(color: Colors.orange)),
       );
     }
 
@@ -117,7 +118,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           IconButton(
             tooltip: 'Обновить',
             onPressed: () => _loadFavorites(),
-            icon: const Icon(Icons.refresh, color: AppColors.primaryGreen),
+            icon:  Icon(Icons.refresh, color: AppColors.primaryGreen),
           ),
         ],
       ),
@@ -235,7 +236,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(Icons.near_me, size: 14, color: AppColors.primaryGreen),
+                         Icon(Icons.near_me, size: 14, color: AppColors.primaryGreen),
                         const SizedBox(width: 4),
                         Text(
                           SettingsService.instance.formatDistance(
@@ -274,7 +275,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             ),
             IconButton(
               onPressed: () => _removeFromFavorites(point.id),
-              icon: const Icon(Icons.star, color: AppColors.accentOrange),
+              icon:  Icon(Icons.star, color: AppColors.accentOrange),
             ),
           ],
         ),

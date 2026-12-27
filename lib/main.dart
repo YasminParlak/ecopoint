@@ -4,22 +4,21 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/constants/env.dart';
 import 'core/constants/colors.dart';
 import 'core/constants/text_styles.dart';
+import 'core/constants/theme_controller.dart';
 import 'core/widgets/reminder_banner.dart';
+import 'core/widgets/checkin_banner.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'services/auth_service.dart';
 import 'services/favorites_service.dart';
 import 'services/settings_service.dart';
-import 'core/widgets/checkin_banner.dart'; 
 import 'services/visits_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Supabase.initialize(
-    url: Env.supabaseUrl,
-    publishableKey: Env.supabaseAnonKey,
-  );
+  await Supabase.initialize(url: Env.supabaseUrl, publishableKey: Env.supabaseAnonKey);
   await SettingsService.instance.load();
+  await ThemeController.instance.load();
 
   AuthService.instance.authStateChanges.listen((state) async {
     switch (state.event) {
@@ -43,18 +42,17 @@ void main() async {
 class EcoPointApp extends StatelessWidget {
   const EcoPointApp({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'EcoPoint',
-      debugShowCheckedModeBanner: false,
-      builder: (context, child) => ReminderBanner(
-        child: CheckInBanner(child: child ?? const SizedBox.shrink()),
-      ),
-      theme: ThemeData(
+  ThemeData _theme(bool dark) => ThemeData(
+        brightness: dark ? Brightness.dark : Brightness.light,
         primaryColor: AppColors.primaryGreen,
         scaffoldBackgroundColor: AppColors.background,
-        textTheme: GoogleFonts.manropeTextTheme(ThemeData.light().textTheme).copyWith(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: AppColors.primaryGreen,
+          brightness: dark ? Brightness.dark : Brightness.light,
+        ),
+        textTheme: GoogleFonts.manropeTextTheme(
+          dark ? ThemeData.dark().textTheme : ThemeData.light().textTheme,
+        ).copyWith(
           bodyLarge: AppTextStyles.body,
           bodyMedium: AppTextStyles.body,
           titleLarge: AppTextStyles.h1,
@@ -65,8 +63,27 @@ class EcoPointApp extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
-      ),
-      home: const OnboardingScreen(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    Theme.of(context);
+    return ListenableBuilder(
+      listenable: ThemeController.instance,
+      builder: (context, _) {
+        final dark = ThemeController.instance.isDark;
+        return MaterialApp(
+          title: 'EcoPoint',
+          debugShowCheckedModeBanner: false,
+          themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          theme: _theme(false),
+          darkTheme: _theme(true),
+          builder: (context, child) => ReminderBanner(
+            child: CheckInBanner(child: child ?? const SizedBox.shrink()),
+          ),
+          home: const OnboardingScreen(),
+        );
+      },
     );
   }
 }

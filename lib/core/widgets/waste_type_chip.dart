@@ -21,6 +21,7 @@ class WasteTypeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(

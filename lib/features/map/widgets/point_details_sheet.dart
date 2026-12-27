@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../route_screen.dart';
+import '../../../core/constants/colors.dart';
+import '../../../core/constants/text_styles.dart';
 import '../../../models/collection_point.dart';
-import '../../../services/favorites_service.dart'; 
+import '../../../services/favorites_service.dart';
+import '../../../services/settings_service.dart';
 
 class PointDetailsSheet extends StatefulWidget {
   final CollectionPoint point;
@@ -15,22 +19,33 @@ class PointDetailsSheet extends StatefulWidget {
 class _PointDetailsSheetState extends State<PointDetailsSheet> {
   final FavoritesService _favoritesService = FavoritesService();
   bool _isFavorite = false;
+  Position? _pos;
 
   @override
   void initState() {
     super.initState();
     _checkFavoriteStatus();
+    _loadPos();
   }
 
-  // Проверяем статус при открытии карточки
+   Future<void> _loadPos() async {
+    Position? p;
+    try {
+      p = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.medium)
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      try {
+        p = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+    }
+    if (mounted) setState(() => _pos = p);
+  }
+
   Future<void> _checkFavoriteStatus() async {
     final isFav = await _favoritesService.isFavorite(widget.point.id);
-    if (mounted) {
-      setState(() => _isFavorite = isFav);
-    }
+    if (mounted) setState(() => _isFavorite = isFav);
   }
 
-  // Переключаем статус и показываем уведомление
   Future<void> _toggleFavorite() async {
     final newState = await _favoritesService.toggleFavorite(widget.point.id);
     if (mounted) {
@@ -40,6 +55,7 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
           content: Text(_isFavorite ? 'Добавлено в избранное ⭐' : 'Удалено из избранного'),
           duration: const Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
+          backgroundColor: _isFavorite ? AppColors.primaryGreen : AppColors.textSecondary,
         ),
       );
     }
@@ -47,50 +63,61 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // Для удобства создаем локальную переменную, чтобы не писать widget.point везде
+    Theme.of(context);
     final point = widget.point;
 
-    // Определяем текст статуса для сегодняшнего дня
-    String statusText;
-    Color statusColor;
-    
+    final String statusText;
+    final Color statusColor;
     if (point.isOpenNow) {
-      statusText = "ОТКРЫТО СЕЙЧАС";
-      statusColor = Colors.green;
+      statusText = 'ОТКРЫТО СЕЙЧАС';
+      statusColor = AppColors.success;
     } else {
-      statusText = "ЗАКРЫТО";
-      statusColor = Colors.red;
+      statusText = 'ЗАКРЫТО';
+      statusColor = AppColors.error;
     }
 
-    // Формируем строку графика на сегодня
     final now = DateTime.now();
     final idx = now.weekday - 1;
-    String todaySchedule = "Выходной";
-    
+    String todaySchedule = 'Выходной';
     if (point.openHours.length == 7 && point.closeHours.length == 7) {
       final open = point.openHours[idx];
       final close = point.closeHours[idx];
-      
       if (open != null && close != null) {
         if (open == 0 && close == 0) {
-          todaySchedule = "Круглосуточно";
+          todaySchedule = 'Круглосуточно';
         } else {
-          todaySchedule = "с ${open.toString().padLeft(2, '0')}:00 до ${close.toString().padLeft(2, '0')}:00";
+          todaySchedule =
+              'с ${open.toString().padLeft(2, '0')}:00 до ${close.toString().padLeft(2, '0')}:00';
         }
       }
     }
 
+    final dist = _pos == null
+        ? null
+        : Geolocator.distanceBetween(
+            _pos!.latitude, _pos!.longitude, point.latitude, point.longitude);
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 60),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Заголовок (Название + Статус + ИЗБРАННОЕ)
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.divider,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -98,7 +125,7 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
               Expanded(
                 child: Text(
                   point.name,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  style: AppTextStyles.h3.copyWith(fontSize: 20),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -107,20 +134,22 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: statusColor  .withValues(alpha: 0.1),
+                  color: statusColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   statusText,
-                  style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 12),
+                  style: AppTextStyles.caption.copyWith(
+                    color: statusColor,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
-              // 👇 КНОПКА ИЗБРАННОГО
               IconButton(
                 icon: Icon(
                   _isFavorite ? Icons.star : Icons.star_border,
-                  color: _isFavorite ? Colors.amber : Colors.grey,
+                  color: _isFavorite ? AppColors.accentOrange : AppColors.textSecondary,
                   size: 28,
                 ),
                 onPressed: _toggleFavorite,
@@ -129,71 +158,73 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
               ),
             ],
           ),
-          
           const SizedBox(height: 8),
-          
-          // Адрес
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.location_on_outlined, size: 18, color: Colors.grey[600]),
+                child: Icon(Icons.location_on_outlined, size: 18, color: AppColors.textSecondary),
               ),
               const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  point.address,
-                  style: TextStyle(color: Colors.grey[700], fontSize: 14),
-                ),
-              ),
+              Expanded(child: Text(point.address, style: AppTextStyles.bodySecondary)),
             ],
           ),
-          
-          const SizedBox(height: 16),
-          
-          // График на сегодня
+          const SizedBox(height: 12),
+          if (dist != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.near_me, size: 16, color: AppColors.primaryGreen),
+                  const SizedBox(width: 4),
+                  Text(
+                    SettingsService.instance.formatDistance(dist),
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primaryGreen,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.grey[100],
+              color: AppColors.background,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
-                Icon(Icons.access_time, color: Colors.grey[700]),
+                Icon(Icons.access_time, color: AppColors.textSecondary),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    "Сегодня: $todaySchedule",
-                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+                    'Сегодня: $todaySchedule',
+                    style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w500, fontSize: 14),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
             ),
           ),
-          
           const SizedBox(height: 16),
-          
-          // Типы отходов
-          const Text("Принимают:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          Text('Принимают:', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.bold, fontSize: 14)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: point.wasteTypes.map((type) => Chip(
-              label: Text(type, style: const TextStyle(fontSize: 12)),
-              backgroundColor: Colors.green.withValues(alpha: 0.1),
-              side: BorderSide.none,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            )).toList(),
+            children: point.wasteTypes
+                .map((type) => Chip(
+                      label: Text(type, style: AppTextStyles.caption),
+                      backgroundColor: AppColors.chipBackground,
+                      side: BorderSide.none,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ))
+                .toList(),
           ),
-          
           const SizedBox(height: 24),
-          
-          // Кнопка маршрута
           SizedBox(
             width: double.infinity,
             height: 50,
@@ -201,19 +232,15 @@ class _PointDetailsSheetState extends State<PointDetailsSheet> {
               onPressed: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (context) => RouteScreen(point: point),
-                  ),
+                  MaterialPageRoute(builder: (context) => RouteScreen(point: point)),
                 );
               },
               icon: const Icon(Icons.directions, color: Colors.white),
-              label: const Text("Построить маршрут"),
+              label: const Text('Построить маршрут'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green,
+                backgroundColor: AppColors.primaryGreen,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),

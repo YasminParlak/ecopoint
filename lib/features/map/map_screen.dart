@@ -37,6 +37,7 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     Widget currentScreen;
 
     if (_selectedIndex == 0) {

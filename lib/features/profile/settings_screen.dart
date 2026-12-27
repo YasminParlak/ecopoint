@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
+import '../../core/constants/theme_controller.dart';
 import '../../core/widgets/eco_button.dart';
 import '../../services/settings_service.dart';
 import '../../services/auth_service.dart';
@@ -40,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await AuthService.instance.updateDisplayName(controller.text.trim());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Имя обновлено'), backgroundColor: AppColors.primaryGreen),
+          SnackBar(content: const Text('Имя обновлено'), backgroundColor: AppColors.primaryGreen),
         );
       }
     }
@@ -50,7 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await SupabaseService().clearCache();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Кэш очищен'), backgroundColor: AppColors.accentOrange),
+        SnackBar(content: const Text('Кэш очищен'), backgroundColor: AppColors.accentOrange),
       );
     }
     setState(() {});
@@ -61,7 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await launchUrl(uri);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Не удалось открыть почтовый клиент'), backgroundColor: AppColors.error),
+        SnackBar(content: const Text('Не удалось открыть почтовый клиент'), backgroundColor: AppColors.error),
       );
     }
   }
@@ -74,9 +75,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: SingleChildScrollView(
           child: Text(
             'EcoPoint хранит только необходимые данные: email и имя профиля (Supabase Auth), '
-            'список избранных пунктов и настройки приложения. Геолокация используется '
-            'исключительно для построения маршрута и показа расстояния до пунктов и не '
-            'передаётся третьим лицам. Избранное синхронизίζεται с вашим аккаунтом; '
+            'список избранных пунктов, посещения и настройки приложения. Геолокация используется '
+            'исключительно для построения маршрута, показа расстояния и отметки посещения и не '
+            'передаётся третьим лицам. Избранное и посещения синхронизируются с вашим аккаунтом; '
             'локальная копия хранится на устройстве для офлайн-режима. Вы можете удалить '
             'аккаунт и данные, написав нам через «Обратная связь».',
             style: AppTextStyles.bodySecondary,
@@ -143,8 +144,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       );
 
+  Widget _unitOption(DistanceUnit unit, String label) {
+    final selected = _s.distanceUnit == unit;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _s.setUnit(unit),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primaryGreen.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (selected) ...[
+                Icon(Icons.check, size: 16, color: AppColors.primaryGreen),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: selected ? AppColors.primaryGreen : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return ListenableBuilder(
       listenable: _s,
       builder: (context, _) => Scaffold(
@@ -170,6 +211,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ]),
+            _section('Тема'),
+            _card([
+              _row(
+                icon: Icons.dark_mode,
+                title: 'Тёмная тема',
+                subtitle: 'Переключить оформление приложения',
+                trailing: Switch(
+                  value: ThemeController.instance.isDark,
+                  onChanged: (v) => ThemeController.instance.setMode(v ? ThemeMode.dark : ThemeMode.light),
+                  activeColor: AppColors.primaryGreen,
+                ),
+              ),
+            ]),
             _section('Карта и маршрут'),
             _card([
               _row(
@@ -178,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: 'Камера движется за пользователем на маршруте',
                 trailing: Switch(value: _s.followCamera, onChanged: _s.setFollow, activeColor: AppColors.primaryGreen),
               ),
-              const Divider(height: 1, color: AppColors.divider),
+              Divider(height: 1, color: AppColors.divider),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -204,13 +258,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _card([
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: SegmentedButton<DistanceUnit>(
-                  segments: const [
-                    ButtonSegment(value: DistanceUnit.km, label: Text('Километры'), icon: Icon(Icons.straighten)),
-                    ButtonSegment(value: DistanceUnit.mi, label: Text('Мили'), icon: Icon(Icons.route)),
-                  ],
-                  selected: {_s.distanceUnit},
-                  onSelectionChanged: (sel) => _s.setUnit(sel.first),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.divider),
+                  ),
+                  child: Row(
+                    children: [
+                      _unitOption(DistanceUnit.km, 'Километры'),
+                      _unitOption(DistanceUnit.mi, 'Мили'),
+                    ],
+                  ),
                 ),
               ),
             ]),
@@ -222,7 +281,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: 'Показывать сохранённые пункты без интернета',
                 trailing: Switch(value: _s.offlineCacheEnabled, onChanged: _s.setCache, activeColor: AppColors.primaryGreen),
               ),
-              const Divider(height: 1, color: AppColors.divider),
+              Divider(height: 1, color: AppColors.divider),
               FutureBuilder<DateTime?>(
                 future: SupabaseService().cacheUpdatedAt(),
                 builder: (context, snap) {
@@ -244,17 +303,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: AuthService.instance.isLoggedIn ? 'Изменить отображаемое имя' : 'Доступно после входа',
                 trailing: IconButton(
                   onPressed: AuthService.instance.isLoggedIn ? _editName : null,
-                  icon: const Icon(Icons.edit, color: AppColors.primaryGreen),
+                  icon: Icon(Icons.edit, color: AppColors.primaryGreen),
                 ),
               ),
             ]),
             _section('О приложении'),
             _card([
               _row(icon: Icons.info, title: 'Версия', subtitle: '1.1.0', trailing: const SizedBox.shrink()),
-              const Divider(height: 1, color: AppColors.divider),
-              _row(icon: Icons.privacy_tip, title: 'Политика конфиденциальности', trailing: IconButton(onPressed: _privacy, icon: const Icon(Icons.chevron_right, color: AppColors.textSecondary))),
-              const Divider(height: 1, color: AppColors.divider),
-              _row(icon: Icons.feedback, title: 'Обратная связь', trailing: IconButton(onPressed: _feedback, icon: const Icon(Icons.chevron_right, color: AppColors.textSecondary))),
+              Divider(height: 1, color: AppColors.divider),
+              _row(icon: Icons.privacy_tip, title: 'Политика конфиденциальности', trailing: IconButton(onPressed: _privacy, icon: Icon(Icons.chevron_right, color: AppColors.textSecondary))),
+              Divider(height: 1, color: AppColors.divider),
+              _row(icon: Icons.feedback, title: 'Обратная связь', trailing: IconButton(onPressed: _feedback, icon: Icon(Icons.chevron_right, color: AppColors.textSecondary))),
             ]),
             const SizedBox(height: 24),
             EcoButton(text: 'Сбросить настройки', isSecondary: true, icon: Icons.restart_alt, onPressed: _reset),

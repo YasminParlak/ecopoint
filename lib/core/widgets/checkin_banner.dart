@@ -132,6 +132,7 @@ class _CheckInBannerState extends State<CheckInBanner> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Stack(
       children: [
         widget.child,
@@ -173,7 +174,7 @@ class _CheckInBannerState extends State<CheckInBanner> {
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           child: Row(
                             children: [
-                              const Icon(Icons.place, color: AppColors.primaryGreen),
+                               Icon(Icons.place, color: AppColors.primaryGreen),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
@@ -186,18 +187,18 @@ class _CheckInBannerState extends State<CheckInBanner> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    const Text('Отметить посещение?', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                                     Text('Отметить посещение?', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                                   ],
                                 ),
                               ),
                               TextButton(
                                 onPressed: _confirm,
-                                child: const Text('Отметить', style: TextStyle(color: AppColors.primaryGreen, fontWeight: FontWeight.w700)),
+                                child:  Text('Отметить', style: TextStyle(color: AppColors.primaryGreen, fontWeight: FontWeight.w700)),
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 onPressed: _dismiss,
-                                icon: const Icon(Icons.close, size: 18, color: AppColors.textSecondary),
+                                icon:  Icon(Icons.close, size: 18, color: AppColors.textSecondary),
                               ),
                             ],
                           ),

@@ -21,16 +21,17 @@ class EcoButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Container(
       height: 52,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         gradient: isSecondary
             ? null
-            : const LinearGradient(
+            :  LinearGradient(
                 colors: [
                   AppColors.primaryGreen,
-                  Color(0xFF00B248),
+                  const Color(0xFF00B248),
                 ],
               ),
         color: isSecondary ? Colors.transparent : null,

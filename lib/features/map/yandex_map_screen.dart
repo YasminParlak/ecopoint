@@ -107,6 +107,7 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     if (_isLoading) {
       return const Center(
           child: CircularProgressIndicator(color: Colors.orange));
@@ -244,12 +245,12 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.search,
+                         Icon(Icons.search,
                             color: AppColors.textSecondary),
                         const SizedBox(width: 12),
                         Expanded(
                           child: TextField(
-                            decoration: const InputDecoration(
+                            decoration:  InputDecoration(
                               hintText: 'Найди зелёный адрес...',
                               border: InputBorder.none,
                               hintStyle: TextStyle(
@@ -265,7 +266,7 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
                             widget.selectedWasteType != null ||
                             widget.showOnlyOpen)
                           IconButton(
-                            icon: const Icon(
+                            icon:  Icon(
                               Icons.clear,
                               color: AppColors.textSecondary,
                               size: 20,
@@ -275,7 +276,7 @@ class _YandexMapScreenState extends State<YandexMapScreen> {
                             constraints: const BoxConstraints(),
                           )
                         else
-                          const Icon(Icons.tune,
+                           Icon(Icons.tune,
                               color: AppColors.textSecondary),
                       ],
                     ),

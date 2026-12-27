@@ -9,6 +9,7 @@ import '../../services/favorites_service.dart';
 import '../../services/visits_service.dart';
 import 'auth_screen.dart';
 import 'settings_screen.dart';
+import '../../core/widgets/achievements_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool isLoggedIn;
@@ -133,6 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -160,7 +162,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: AppColors.primaryGreen.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.person, size: 50, color: AppColors.primaryGreen),
+              child:  Icon(Icons.person, size: 50, color: AppColors.primaryGreen),
             ),
             const SizedBox(height: 24),
             Text('Добро пожаловать!', style: AppTextStyles.h2, textAlign: TextAlign.center),
@@ -202,7 +204,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 24),
             TextButton.icon(
               onPressed: _openSettings,
-              icon: const Icon(Icons.settings, color: AppColors.textSecondary),
+              icon:  Icon(Icons.settings, color: AppColors.textSecondary),
               label: Text('Настройки приложения', style: AppTextStyles.bodySecondary),
             ),
           ],
@@ -237,7 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Center(
                   child: Text(
                     _initial,
-                    style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppColors.primaryGreen),
+                    style:  TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppColors.primaryGreen),
                   ),
                 ),
               ),
@@ -278,6 +280,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         const SizedBox(height: 24),
+        const AchievementsSection(),
+        const SizedBox(height: 24),
 
         // Настройки (переход в полноценный экран)
         Text('Настройки', style: AppTextStyles.h3),
@@ -291,10 +295,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           child: ListTile(
-            leading: const Icon(Icons.settings, color: AppColors.primaryGreen),
+            leading:  Icon(Icons.settings, color: AppColors.primaryGreen),
             title: Text('Все настройки', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600)),
-            subtitle: Text('Уведомления, единицы, маршрут, кэш', style: AppTextStyles.caption),
-            trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            subtitle: Text('Уведомления, тема, единицы, маршрут, кэш', style: AppTextStyles.caption),
+            trailing:  Icon(Icons.chevron_right, color: AppColors.textSecondary),
             onTap: _openSettings,
           ),
         ),

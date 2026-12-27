@@ -72,6 +72,7 @@ class _ReminderBannerState extends State<ReminderBanner> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return ListenableBuilder(
       listenable: SettingsService.instance,
       builder: (context, _) {
